@@ -2,7 +2,6 @@ from agents.chain_expert.comment import Comment
 
 
 class CommentPool(object):
-
     def __init__(self, all_experts, visible_matrix):
         """A global data structure store current comments.
 
@@ -12,7 +11,9 @@ class CommentPool(object):
         """
         self.comments = []
         self.all_experts = all_experts
-        self.expert_name_to_id = { expert.name: i for i, expert in enumerate(all_experts) }
+        self.expert_name_to_id = {
+            expert.name: i for i, expert in enumerate(all_experts)
+        }
         self.visible_matrix = visible_matrix
 
     def add_comment(self, comment: Comment):
@@ -23,7 +24,7 @@ class CommentPool(object):
 
     def get_comments(self, expert_name):
         """Get comments by expert's name
-        
+
         Args
             expert_name: str
         """
@@ -36,16 +37,23 @@ class CommentPool(object):
             if visible_indices[target_id] == 1:
                 comment_list.append(comment)
         return comment_list
-    
+
     def get_current_comment_text(self):
-        comments_text = ''
+        comments_text = ""
         if len(self.comments) == 0:
-            comments_text = 'There is no comment available, please ignore this section.\n'
+            comments_text = (
+                "There is no comment available, please ignore this section.\n"
+            )
         else:
             for comment in self.comments:
                 # print(comment.expert.name, comment.comment_text)
-                comments_text += str(comment.expert.name) + ': ```' + str(comment.comment_text) + '```\n'
+                comments_text += (
+                    str(comment.expert.name)
+                    + ": ```"
+                    + str(comment.comment_text)
+                    + "```\n"
+                )
         return comments_text
-    
+
     def __len__(self):
         return len(self.comments)

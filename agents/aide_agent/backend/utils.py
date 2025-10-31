@@ -35,7 +35,7 @@ def opt_messages_to_list(
     messages = []
     question = ""
     if system_message:
-        question += system_message + '\n'
+        question += system_message + "\n"
         # messages.append({"role": "system", "content": system_message})
     if user_message:
         question += user_message

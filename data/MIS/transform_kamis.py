@@ -1,5 +1,7 @@
 # Converts a DIMACS-graph into the METIS format
-import sys, os, re
+import sys
+import os
+import re
 
 
 def atoi(text):
@@ -22,7 +24,7 @@ def convert_to_metis(filename, output_dir):
 
     with open(filename) as f:
         for line in f:
-            if line.startswith('max') or len(line.strip().split())==0:
+            if line.startswith("max") or len(line.strip().split()) == 0:
                 continue
             args = line.strip().split()
             if "cf" in args or "co" in args or "c" in args:
@@ -33,7 +35,7 @@ def convert_to_metis(filename, output_dir):
                 type, source, target = args
             elif len(args) == 2:
                 source, target = args
-                type = 'e'
+                type = "e"
             if type == "p":
                 number_nodes = source
                 number_edges = target
@@ -47,10 +49,10 @@ def convert_to_metis(filename, output_dir):
                 adjacency = [[] for _ in range(0, int(number_nodes) + 1)]
             elif type == "e" or type == "a":
                 edge_added = False
-                if not target in adjacency[int(source)]:
+                if target not in adjacency[int(source)]:
                     adjacency[int(source)].append(target)
                     edge_added = True
-                if not source in adjacency[int(target)]:
+                if source not in adjacency[int(target)]:
                     adjacency[int(target)].append(source)
                     edge_added = True
                 if edge_added:
@@ -65,10 +67,10 @@ def convert_to_metis(filename, output_dir):
     print("Writing new file")
     base_filename = os.path.basename(filename)
     name_without_ext = os.path.splitext(base_filename)[0]
-    
+
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
-    
+
     output_file = os.path.join(output_dir, name_without_ext + "-sorted.graph")
 
     with open(output_file, "w") as f:
@@ -90,9 +92,15 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print("Usage: python script.py <input_directory> [output_directory]")
         sys.exit(1)
-    
+
     import glob
-    files = glob.glob(sys.argv[1] + '/*.txt') + glob.glob(sys.argv[1] + '/*.gr') + glob.glob(sys.argv[1] + '/*.mis') + glob.glob(sys.argv[1] + '/*.clq')
+
+    files = (
+        glob.glob(sys.argv[1] + "/*.txt")
+        + glob.glob(sys.argv[1] + "/*.gr")
+        + glob.glob(sys.argv[1] + "/*.mis")
+        + glob.glob(sys.argv[1] + "/*.clq")
+    )
     for file in files:
         print(file)
         convert_to_metis(file, sys.argv[2])

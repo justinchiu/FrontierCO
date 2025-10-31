@@ -5,7 +5,7 @@ import os
 from anthropic import Anthropic
 
 # Initialize client
-api_key = os.environ.get('ANTHROPIC_API_KEY')
+api_key = os.environ.get("ANTHROPIC_API_KEY")
 if not api_key:
     print("Error: ANTHROPIC_API_KEY not set")
     exit(1)
@@ -24,9 +24,7 @@ for model_id in model_ids_to_test:
     try:
         # Try a minimal request
         response = client.messages.create(
-            model=model_id,
-            max_tokens=10,
-            messages=[{"role": "user", "content": "Hi"}]
+            model=model_id, max_tokens=10, messages=[{"role": "user", "content": "Hi"}]
         )
         print(f"✓ {model_id}: Available")
     except Exception as e:

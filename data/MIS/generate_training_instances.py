@@ -1,23 +1,13 @@
-import os
-import sys
-import pickle
 import random
 import numpy as np
-import shutil
 from pathlib import Path
 import json
 import argparse
 from tqdm import tqdm
-import multiprocessing
 import networkx as nx
 
-import numpy as np
 import itertools
-import scipy.sparse as sp
-import random
-import networkx as nx
-import json
-from tqdm import tqdm
+
 
 def generate_instance(n, k, r, p):
     v = k * n
@@ -39,9 +29,9 @@ def generate_instance(n, k, r, p):
         edges |= set(random.sample(tuple(all), k=min(s, len(all))))
 
     nand_clauses += list(edges)
-    clauses = {'NAND': nand_clauses}
+    clauses = {"NAND": nand_clauses}
 
-    instance = CSP_Instance(language=is_language,n_variables=v, clauses=clauses)
+    instance = CSP_Instance(language=is_language, n_variables=v, clauses=clauses)
     return instance
 
 
@@ -51,7 +41,7 @@ def generate_instance(n, k, r, p):
 
 
 class Constraint_Language:
-    """ Class to represent a fixed Constraint Language """
+    """Class to represent a fixed Constraint Language"""
 
     def __init__(self, domain_size, relations):
         """
@@ -72,20 +62,23 @@ class Constraint_Language:
             self.relation_matrices[n] = M
 
     def save(self, path):
-        with open(path, 'w') as f:
-            json.dump({'domain_size': self.domain_size, 'relations': self.relations}, f, indent=4)
+        with open(path, "w") as f:
+            json.dump(
+                {"domain_size": self.domain_size, "relations": self.relations},
+                f,
+                indent=4,
+            )
 
     @staticmethod
     def load(path):
-        with open(path, 'r') as f:
+        with open(path, "r") as f:
             data = json.load(f)
 
-        language = Constraint_Language(data['domain_size'], data['relations'])
+        language = Constraint_Language(data["domain_size"], data["relations"])
         return language
 
     @staticmethod
     def get_coloring_language(d):
-
         def get_NEQ_relation(d):
             clauses = []
             for i in range(d):
@@ -94,29 +87,37 @@ class Constraint_Language:
                         clauses.append([i, j])
             return clauses
 
-        lang = Constraint_Language(domain_size=d,
-                                   relations={'NEQ': get_NEQ_relation(d)})
+        lang = Constraint_Language(
+            domain_size=d, relations={"NEQ": get_NEQ_relation(d)}
+        )
         return lang
 
 
 # define constant constraint languages for Vertex Coloring, Independent Set and Max2Sat
-coloring_language = Constraint_Language(domain_size=3,
-                                        relations={'NEQ': [[0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1]]})
+coloring_language = Constraint_Language(
+    domain_size=3, relations={"NEQ": [[0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1]]}
+)
 
-is_language = Constraint_Language(domain_size=2,
-                                  relations={'NAND': [[0, 0], [0, 1], [1, 0]]})
+is_language = Constraint_Language(
+    domain_size=2, relations={"NAND": [[0, 0], [0, 1], [1, 0]]}
+)
 
-max_2sat_language = Constraint_Language(domain_size=2,
-                                        relations={'OR': [[0, 1], [1, 0], [1, 1]],
-                                                   'IMPL': [[0, 0], [0, 1], [1, 1]],
-                                                   'NAND': [[0, 0], [0, 1], [1, 0]]})
+max_2sat_language = Constraint_Language(
+    domain_size=2,
+    relations={
+        "OR": [[0, 1], [1, 0], [1, 1]],
+        "IMPL": [[0, 0], [0, 1], [1, 1]],
+        "NAND": [[0, 0], [0, 1], [1, 0]],
+    },
+)
 
-mc_weighted_language = Constraint_Language(domain_size=2,
-                                           relations={'EQ': [[1, 1], [0, 0]], 'NEQ': [[1, 0], [0, 1]]})
+mc_weighted_language = Constraint_Language(
+    domain_size=2, relations={"EQ": [[1, 1], [0, 0]], "NEQ": [[1, 0], [0, 1]]}
+)
 
 
 class CSP_Instance:
-    """ A class to represent a CSP instance """
+    """A class to represent a CSP instance"""
 
     def __init__(self, language, n_variables, clauses, clause_weights=None, name=None):
         """
@@ -155,7 +156,9 @@ class CSP_Instance:
         conflicts = 0
         matrices = self.language.relation_matrices
         for r, M in matrices.items():
-            valid = np.float32([M[assignment[u], assignment[v]] for [u, v] in self.clauses[r]])
+            valid = np.float32(
+                [M[assignment[u], assignment[v]] for [u, v] in self.clauses[r]]
+            )
             has_conflict = 1.0 - valid
             if self.weighted:
                 has_conflict = has_conflict * self.clause_weights[r]
@@ -185,7 +188,10 @@ class CSP_Instance:
         clauses = {r: np.vstack(c) for r, c in clauses.items()}
 
         if instances[0].weighted:
-            weights = {r: np.hstack([x.clause_weights[r] for x in instances]) for r in language.relation_names}
+            weights = {
+                r: np.hstack([x.clause_weights[r] for x in instances])
+                for r in language.relation_names
+            }
         else:
             weights = None
 
@@ -204,7 +210,7 @@ class CSP_Instance:
         n_batches = int(np.ceil(n_instances / batch_size))
         batches = []
 
-        print('Combining instances in batches...')
+        print("Combining instances in batches...")
         for i in tqdm(range(n_batches)):
             start = i * batch_size
             end = min(start + batch_size, n_instances)
@@ -231,7 +237,10 @@ class CSP_Instance:
             clauses[r].append(clause)
 
         if weighted:
-            clause_weights = {r: np.random.uniform(size=[len(clauses[r])]) for r in language.relation_names}
+            clause_weights = {
+                r: np.random.uniform(size=[len(clauses[r])])
+                for r in language.relation_names
+            }
             # clause_weights = {r: np.ones([len(clauses[r])]) for r in language.relation_names}
         else:
             clause_weights = None
@@ -264,9 +273,9 @@ class CSP_Instance:
         """
         adj = nx.linalg.adjacency_matrix(graph)
         n_variables = adj.shape[0]
-        clauses = {'EQ': [], 'NEQ': []}
-        for u, v, w in graph.edges(data='weight'):
-            rel = 'NEQ' if w > 0 else 'EQ'
+        clauses = {"EQ": [], "NEQ": []}
+        for u, v, w in graph.edges(data="weight"):
+            rel = "NEQ" if w > 0 else "EQ"
             clauses[rel].append([u, v])
 
         instance = CSP_Instance(mc_weighted_language, n_variables, clauses, name=name)
@@ -283,27 +292,29 @@ class CSP_Instance:
         def clause_type(clause):
             # returns the relation type for a given clause
             if clause[0] * clause[1] < 0:
-                return 'IMPL'
+                return "IMPL"
             elif clause[0] > 0:
-                return 'OR'
+                return "OR"
             else:
-                return 'NAND'
+                return "NAND"
 
         def normalize_2SAT_clauses(formula):
             # Transforms clauses of form [v, -u] to [-u, v]. This unifies the direction of all implication clauses.
             fill_monom_clause = lambda c: [c[0], c[0]] if len(c) == 1 else c
             filled_formula = list(map(fill_monom_clause, formula))
-            normalize_impl_clause = lambda c: [c[1], c[0]] if clause_type(c) == 'IMPL' and c[0] > 0 else c
+            normalize_impl_clause = (
+                lambda c: [c[1], c[0]] if clause_type(c) == "IMPL" and c[0] > 0 else c
+            )
             normed_formula = list(map(normalize_impl_clause, filled_formula))
             return normed_formula
 
         formula = normalize_2SAT_clauses(formula)
 
-        clauses = {t: [] for t in {'OR', 'IMPL', 'NAND'}}
+        clauses = {t: [] for t in {"OR", "IMPL", "NAND"}}
 
         weighted = clause_weights is not None
         if weighted:
-            weights = {t: [] for t in {'OR', 'IMPL', 'NAND'}}
+            weights = {t: [] for t in {"OR", "IMPL", "NAND"}}
         else:
             weights = None
 
@@ -317,8 +328,11 @@ class CSP_Instance:
 
         n_variables = np.max([np.max(np.abs(clause)) for clause in formula])
 
-        instance = CSP_Instance(max_2sat_language, n_variables, clauses, clause_weights=weights)
+        instance = CSP_Instance(
+            max_2sat_language, n_variables, clauses, clause_weights=weights
+        )
         return instance
+
 
 def get_random_instance(size="small"):
     if size == "small":
@@ -331,21 +345,21 @@ def get_random_instance(size="small"):
         raise NotImplementedError
     p = np.random.uniform(0.3, 1.0)
     a = np.log(k) / np.log(na)
-    re = - a / np.log(1 - p)
+    re = -a / np.log(1 - p)
 
     i = generate_instance(na, k, re, p)
     G = nx.Graph()
-    G.add_edges_from(i.clauses['NAND'])
+    G.add_edges_from(i.clauses["NAND"])
     return G, na
 
 
 def get_random_rb_graph(graph_type="small"):
     """
     Generate a random bipartite graph based on graph_type.
-    
+
     Args:
         graph_type (str): "small" or "large" to determine size range
-        
+
     Returns:
         g (networkx.Graph): A random bipartite graph
     """
@@ -357,7 +371,7 @@ def get_random_rb_graph(graph_type="small"):
         min_n, max_n = 800, 1200
     else:
         raise ValueError(f"Unknown graph type: {graph_type}")
-    
+
     while True:
         g, _ = get_random_instance(graph_type)
         g.remove_nodes_from(list(nx.isolates(g)))
@@ -365,52 +379,64 @@ def get_random_rb_graph(graph_type="small"):
             break
     return g
 
+
 def save_graph_as_dimacs(graph, filepath):
     """
     Save a graph in DIMACS format.
-    
+
     Args:
         graph (networkx.Graph): The graph to save
         filepath (str): Path to save the DIMACS file
     """
     num_nodes = graph.number_of_nodes()
     num_edges = graph.number_of_edges()
-    
+
     # Ensure nodes are numbered 1 to n
-    node_mapping = {old: new+1 for new, old in enumerate(graph.nodes())}
+    node_mapping = {old: new + 1 for new, old in enumerate(graph.nodes())}
     graph = nx.relabel_nodes(graph, node_mapping)
-    
-    with open(filepath, 'w') as f:
+
+    with open(filepath, "w") as f:
         # Write header
         f.write(f"p edge {num_nodes} {num_edges}\n")
-        
+
         # Write edges
         for u, v in graph.edges():
             f.write(f"e {u} {v}\n")
-    
+
     return node_mapping
 
+
 def main():
-    parser = argparse.ArgumentParser(description='Generate random bipartite graphs')
-    parser.add_argument('--num_graph', type=int, default=10, help='Number of graphs to generate')
-    parser.add_argument('--graph_type', type=str, default='small', choices=['small', 'large'], 
-                        help='Size of graphs to generate')
-    parser.add_argument('--seed', type=int, default=0, help='Random seed')
-    parser.add_argument("--save_dir", type=str, default="data", help="Directory to save graphs")
-    parser.add_argument("--output_prefix", type=str, default="RB", help="Prefix for output filenames")
+    parser = argparse.ArgumentParser(description="Generate random bipartite graphs")
+    parser.add_argument(
+        "--num_graph", type=int, default=10, help="Number of graphs to generate"
+    )
+    parser.add_argument(
+        "--graph_type",
+        type=str,
+        default="small",
+        choices=["small", "large"],
+        help="Size of graphs to generate",
+    )
+    parser.add_argument("--seed", type=int, default=0, help="Random seed")
+    parser.add_argument(
+        "--save_dir", type=str, default="data", help="Directory to save graphs"
+    )
+    parser.add_argument(
+        "--output_prefix", type=str, default="RB", help="Prefix for output filenames"
+    )
     args = parser.parse_args()
-    
 
     seeds = list(range(args.seed, args.seed + args.num_graph))
-    
+
     # Create save directory if it doesn't exist
     save_path = Path(args.save_dir)
     if not save_path.exists():
         save_path.mkdir(parents=True)
-    
+
     print(f"Final Output: {args.save_dir}")
     print(f"Generating {args.num_graph} graphs...")
-    
+
     # Define graph size based on graph_type
     if args.graph_type == "small":
         min_n, max_n = 200, 300
@@ -418,24 +444,24 @@ def main():
         min_n, max_n = 800, 1200
     else:
         raise NotImplementedError
-    
+
     # Generate graphs
-    for idx, seed in enumerate(tqdm(seeds[:args.num_graph])):
+    for idx, seed in enumerate(tqdm(seeds[: args.num_graph])):
         # Create stub for filenames
         stub = f"RB_{min_n}_{max_n}_{idx}"
-        
+
         # Generate graph until it meets size constraints
         while True:
             g = get_random_rb_graph(args.graph_type)
             if min_n <= g.number_of_nodes() <= max_n:
                 break
-                
+
         # Save as DIMACS format
         dimacs_file = save_path / f"{stub}.mis"
         node_mapping = save_graph_as_dimacs(g, dimacs_file)
-        
-        
-        print(f"Generated graph {idx+1}/{args.num_graph}")
 
-if __name__ == '__main__':
+        print(f"Generated graph {idx + 1}/{args.num_graph}")
+
+
+if __name__ == "__main__":
     main()

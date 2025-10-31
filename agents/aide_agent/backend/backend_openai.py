@@ -26,15 +26,22 @@ def _setup_openai_client():
     _client = openai.OpenAI(max_retries=0)
 
 
-
-def call_llm(question: str, model='openai/gpt-4o', reasoning_effort=None, response_format=None):
+def call_llm(
+    question: str, model="openai/gpt-4o", reasoning_effort=None, response_format=None
+):
     import litellm
     from litellm import completion
+
     litellm.drop_params = True
     messages = [{"content": question, "role": "user"}]
-    response = completion(model=model, messages=messages,
-                          reasoning_effort=reasoning_effort, response_format=response_format)
+    response = completion(
+        model=model,
+        messages=messages,
+        reasoning_effort=reasoning_effort,
+        response_format=response_format,
+    )
     return response
+
 
 def query(system_message, user_message, model, response_format=None, **kwargs):
     t0 = time.time()
@@ -43,7 +50,12 @@ def query(system_message, user_message, model, response_format=None, **kwargs):
     if response_format is None:
         response_format = {"type": "text"}
     # print(messages)
-    response = call_llm(messages[-1]['content'], model=model, response_format=response_format, reasoning_effort="medium",)
+    response = call_llm(
+        messages[-1]["content"],
+        model=model,
+        response_format=response_format,
+        reasoning_effort="medium",
+    )
     output = response.choices[0].message.content
     # if response_format['type'] == 'json_schema':
     #     output = response.choices[0].message.parsed
@@ -63,10 +75,10 @@ def query(system_message, user_message, model, response_format=None, **kwargs):
 
 
 def old_query(
-        system_message: str | None,
-        user_message: str | None,
-        func_spec: FunctionSpec | None = None,
-        **model_kwargs,
+    system_message: str | None,
+    user_message: str | None,
+    func_spec: FunctionSpec | None = None,
+    **model_kwargs,
 ) -> tuple[OutputType, float, int, int, dict]:
     """
     Query the OpenAI API, optionally with function calling.

@@ -7,8 +7,7 @@ from agents.chain_expert.experts.base_expert import BaseExpert
 
 
 class Evaluator(BaseExpert):
-
-    ROLE_DESCRIPTION = '''You are an evaluator.'''
+    ROLE_DESCRIPTION = """You are an evaluator."""
     FORWARD_TASK = '''You will be responsible for generating test samples for verifying the correctness of a program.
 
 You will be given an operations research optimization problem and its function signature, and you are responsible for generating an input example for testing the function.
@@ -54,21 +53,23 @@ Output:
 
     def __init__(self, model):
         super().__init__(
-            name='Evaluator',
-            description='An special expert that generates the test data and test correctness.',
-            model=model
+            name="Evaluator",
+            description="An special expert that generates the test data and test correctness.",
+            model=model,
         )
 
     def forward(self, problem):
-        answer = self.predict(self.forward_prompt_template,
-            problem_description=problem['description'], 
-            code_example=problem['code_example'],
+        answer = self.predict(
+            self.forward_prompt_template,
+            problem_description=problem["description"],
+            code_example=problem["code_example"],
         )
         import re
+
         try:
-            if 'json' in answer:
-                answer = answer.strip("'").strip('')
-                pattern = r'```json\s*(.*?)\s*```'
+            if "json" in answer:
+                answer = answer.strip("'").strip("")
+                pattern = r"```json\s*(.*?)\s*```"
                 matches = re.findall(pattern, answer, re.DOTALL)
                 answer = json.loads(matches[0])
             else:
@@ -82,18 +83,19 @@ Output:
         return answer
 
     def evaluate(self, samples):
-        feedback = ''
+        feedback = ""
         try:
             import agents.chain_expert.generated_code as generated_code
+
             importlib.reload(generated_code)
-        except BaseException as e:
-            feedback += 'There is grammar error in generated code!\n'
-            feedback += traceback.format_exc() + '\n'
+        except BaseException:
+            feedback += "There is grammar error in generated code!\n"
+            feedback += traceback.format_exc() + "\n"
             return feedback
 
         func = None
         for name, obj in inspect.getmembers(generated_code):
-            if not name.startswith('solve'):
+            if not name.startswith("solve"):
                 continue
             if inspect.isfunction(obj):
                 func = obj
@@ -101,14 +103,14 @@ Output:
                 break
 
         if func is None:
-            raise NotImplementedError('Function not found in generated code!')
-        
+            raise NotImplementedError("Function not found in generated code!")
+
         for i, sample in enumerate(samples):
             try:
-                func(**sample['input'])
-            except BaseException as e:
-                feedback += 'Runtime error!\n'
-                feedback += traceback.format_exc() + '\n'
+                func(**sample["input"])
+            except BaseException:
+                feedback += "Runtime error!\n"
+                feedback += traceback.format_exc() + "\n"
                 return feedback
-        
+
         return None

@@ -1,4 +1,4 @@
-DESCRIPTION = '''The Capacitated Vehicle Routing Problem (CVRP) is a classic optimization problem that extends the Traveling Salesman Problem. In the CVRP, a fleet of vehicles with limited capacity must service a set of customers with specific demands, starting and ending at a central depot. Each customer must be visited exactly once by exactly one vehicle, and the total demand of customers on a single vehicle's route cannot exceed the vehicle's capacity. The objective is to minimize the total travel distance while satisfying all customer demands and vehicle capacity constraints.'''
+DESCRIPTION = """The Capacitated Vehicle Routing Problem (CVRP) is a classic optimization problem that extends the Traveling Salesman Problem. In the CVRP, a fleet of vehicles with limited capacity must service a set of customers with specific demands, starting and ending at a central depot. Each customer must be visited exactly once by exactly one vehicle, and the total demand of customers on a single vehicle's route cannot exceed the vehicle's capacity. The objective is to minimize the total travel distance while satisfying all customer demands and vehicle capacity constraints."""
 
 import numpy as np
 import math
@@ -29,7 +29,7 @@ def solve(**kwargs):
     # Each yielded solution should be better than the previous one
     while True:
         yield {
-            'routes': [],
+            "routes": [],
         }
 
 
@@ -51,16 +51,18 @@ def load_data(file_path):
     instances = []
 
     try:
-        n, capacity, coordinates, demands, dist_matrix, depot_idx = read_vrp_file(file_path)
+        n, capacity, coordinates, demands, dist_matrix, depot_idx = read_vrp_file(
+            file_path
+        )
 
         # Create a dictionary for this instance
         instance = {
-            'nodes': coordinates,
-            'demands': demands,
-            'capacity': capacity,
-            'depot_idx': depot_idx,
-            'dist_matrix': dist_matrix,
-            'optimal_routes': None  # Typically not available in .vrp files
+            "nodes": coordinates,
+            "demands": demands,
+            "capacity": capacity,
+            "depot_idx": depot_idx,
+            "dist_matrix": dist_matrix,
+            "optimal_routes": None,  # Typically not available in .vrp files
         }
 
         instances.append(instance)
@@ -72,7 +74,7 @@ def load_data(file_path):
 
 def read_vrp_file(filename):
     """Read CVRP Problem instance from a .vrp file."""
-    with open(filename, 'r') as f:
+    with open(filename, "r") as f:
         lines = f.readlines()
 
         # Parse metadata from header
@@ -165,7 +167,7 @@ def read_vrp_file(filename):
         y_diff = coords[:, 1, np.newaxis] - coords[:, 1]
 
         # Calculate Euclidean distances
-        dist_matrix = np.sqrt(x_diff ** 2 + y_diff ** 2)
+        dist_matrix = np.sqrt(x_diff**2 + y_diff**2)
 
         # Set diagonal to zero (optional, as it should already be zero)
         np.fill_diagonal(dist_matrix, 0)
@@ -234,7 +236,9 @@ def validate_cvrp_solution(nodes, demands, capacity, depot_idx, routes):
         # Check capacity constraint
         route_demand = sum(demands[i] for i in route[1:-1])  # Exclude depot
         if route_demand > capacity:
-            raise Exception(f"Route {route_idx} exceeds capacity: {route_demand} > {capacity}")
+            raise Exception(
+                f"Route {route_idx} exceeds capacity: {route_demand} > {capacity}"
+            )
 
         # Check that nodes are valid indices
         for node in route:
@@ -289,8 +293,55 @@ def calculate_total_distance(nodes, routes):
 
     return total_distance
 
+
 def norm_score(results):
-    optimal_scores = {'easy_test_instances/Golden_13.vrp': [857.188745], 'easy_test_instances/Golden_17.vrp': [707.755935], 'easy_test_instances/Golden_10.vrp': [735.43], 'easy_test_instances/Golden_19.vrp': [1365.6], 'easy_test_instances/Golden_7.vrp': [10023.844627], 'easy_test_instances/Golden_3.vrp': [10785.779388], 'easy_test_instances/Golden_1.vrp': [5370.545835], 'easy_test_instances/Golden_8.vrp': [11486.585777], 'easy_test_instances/Golden_12.vrp': [1100.67], 'easy_test_instances/Golden_5.vrp': [6460.979519], 'easy_test_instances/Golden_18.vrp': [995.13], 'easy_test_instances/Golden_9.vrp': [579.7], 'easy_test_instances/Golden_11.vrp': [911.98], 'easy_test_instances/Golden_4.vrp': [13541.657456], 'easy_test_instances/Golden_16.vrp': [1611.28], 'easy_test_instances/Golden_6.vrp': [8348.949187], 'easy_test_instances/Golden_15.vrp': [1337.27], 'easy_test_instances/Golden_2.vrp': [8205.866802], 'easy_test_instances/Golden_20.vrp': [1817.59], 'easy_test_instances/Golden_14.vrp': [1080.55], 'hard_test_instances/Leuven1.vrp': [192848.0], 'hard_test_instances/Leuven2.vrp': [111391.0], 'hard_test_instances/Antwerp1.vrp': [477277.0], 'hard_test_instances/Antwerp2.vrp': [291350.0], 'hard_test_instances/Ghent1.vrp': [469531.0], 'hard_test_instances/Ghent2.vrp': [257748.0], 'hard_test_instances/Brussels1.vrp': [501719.0], 'hard_test_instances/Brussels2.vrp': [345468.0], 'hard_test_instances/Flanders1.vrp': [7240118.0], 'hard_test_instances/Flanders2.vrp': [4373244.0], 'valid_instances/instance_100_5.vrp': [1269.090891], 'valid_instances/instance_100_1.vrp': [1322.220351], 'valid_instances/instance_100_2.vrp': [1273.835052], 'valid_instances/instance_100_3.vrp': [1239.690157], 'valid_instances/instance_100_4.vrp': [1289.129098], 'valid_instances/instance_50_1.vrp': [753.946825], 'valid_instances/instance_50_3.vrp': [826.843367], 'valid_instances/instance_50_5.vrp': [818.44171], 'valid_instances/instance_50_4.vrp': [776.674785], 'valid_instances/instance_20_1.vrp': [453.252768], 'valid_instances/instance_50_2.vrp': [743.427813], 'valid_instances/instance_20_3.vrp': [487.1528], 'valid_instances/instance_20_4.vrp': [463.300497], 'valid_instances/instance_20_5.vrp': [388.950037], 'valid_instances/instance_20_2.vrp': [455.784836]}
+    optimal_scores = {
+        "easy_test_instances/Golden_13.vrp": [857.188745],
+        "easy_test_instances/Golden_17.vrp": [707.755935],
+        "easy_test_instances/Golden_10.vrp": [735.43],
+        "easy_test_instances/Golden_19.vrp": [1365.6],
+        "easy_test_instances/Golden_7.vrp": [10023.844627],
+        "easy_test_instances/Golden_3.vrp": [10785.779388],
+        "easy_test_instances/Golden_1.vrp": [5370.545835],
+        "easy_test_instances/Golden_8.vrp": [11486.585777],
+        "easy_test_instances/Golden_12.vrp": [1100.67],
+        "easy_test_instances/Golden_5.vrp": [6460.979519],
+        "easy_test_instances/Golden_18.vrp": [995.13],
+        "easy_test_instances/Golden_9.vrp": [579.7],
+        "easy_test_instances/Golden_11.vrp": [911.98],
+        "easy_test_instances/Golden_4.vrp": [13541.657456],
+        "easy_test_instances/Golden_16.vrp": [1611.28],
+        "easy_test_instances/Golden_6.vrp": [8348.949187],
+        "easy_test_instances/Golden_15.vrp": [1337.27],
+        "easy_test_instances/Golden_2.vrp": [8205.866802],
+        "easy_test_instances/Golden_20.vrp": [1817.59],
+        "easy_test_instances/Golden_14.vrp": [1080.55],
+        "hard_test_instances/Leuven1.vrp": [192848.0],
+        "hard_test_instances/Leuven2.vrp": [111391.0],
+        "hard_test_instances/Antwerp1.vrp": [477277.0],
+        "hard_test_instances/Antwerp2.vrp": [291350.0],
+        "hard_test_instances/Ghent1.vrp": [469531.0],
+        "hard_test_instances/Ghent2.vrp": [257748.0],
+        "hard_test_instances/Brussels1.vrp": [501719.0],
+        "hard_test_instances/Brussels2.vrp": [345468.0],
+        "hard_test_instances/Flanders1.vrp": [7240118.0],
+        "hard_test_instances/Flanders2.vrp": [4373244.0],
+        "valid_instances/instance_100_5.vrp": [1269.090891],
+        "valid_instances/instance_100_1.vrp": [1322.220351],
+        "valid_instances/instance_100_2.vrp": [1273.835052],
+        "valid_instances/instance_100_3.vrp": [1239.690157],
+        "valid_instances/instance_100_4.vrp": [1289.129098],
+        "valid_instances/instance_50_1.vrp": [753.946825],
+        "valid_instances/instance_50_3.vrp": [826.843367],
+        "valid_instances/instance_50_5.vrp": [818.44171],
+        "valid_instances/instance_50_4.vrp": [776.674785],
+        "valid_instances/instance_20_1.vrp": [453.252768],
+        "valid_instances/instance_50_2.vrp": [743.427813],
+        "valid_instances/instance_20_3.vrp": [487.1528],
+        "valid_instances/instance_20_4.vrp": [463.300497],
+        "valid_instances/instance_20_5.vrp": [388.950037],
+        "valid_instances/instance_20_2.vrp": [455.784836],
+    }
 
     normed = {}
     for case, (scores, error_message) in results.items():
@@ -301,7 +352,9 @@ def norm_score(results):
         # Compute normalized score for each index.
         for idx, score in enumerate(scores):
             if isinstance(score, (int, float)):
-                normed_scores.append(1 - abs(score - optimal_list[idx]) / max(score, optimal_list[idx]))
+                normed_scores.append(
+                    1 - abs(score - optimal_list[idx]) / max(score, optimal_list[idx])
+                )
             else:
                 normed_scores.append(score)
         normed[case] = (normed_scores, error_message)

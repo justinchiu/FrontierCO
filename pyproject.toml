@@ -34,7 +34,6 @@ dependencies = [
     "litellm",
     "openai",
     "anthropic",
-
     # Core utilities
     "datasets",
     "psutil",
@@ -51,11 +50,9 @@ dependencies = [
     "omegaconf",
     "shutup",
     "igraph",
-
     # Scientific computing
     "scipy",
     "networkx",
-
     # Optimization libraries
     "ecos",
     "deap",
@@ -69,6 +66,8 @@ dependencies = [
     "highspy",
     "swiglpk",
     "pymoso",
+    "streamlit>=1.51.0",
+    "plotly>=6.3.1",
 ]
 
 [project.optional-dependencies]
@@ -87,9 +86,12 @@ dev = [
     "ipython",
 ]
 
-# Trace collection dependencies
+# Trace collection and visualization dependencies
 trace = [
     "anthropic",
+    "streamlit",
+    "plotly",
+    "pandas",
 ]
 
 # All optional dependencies

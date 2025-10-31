@@ -4,11 +4,11 @@
 import sys
 import os
 from pathlib import Path
-import json
 import importlib.util
 
 # Add current directory to path
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
 
 def test_problem_loading(problem: str) -> bool:
     """Test loading a problem configuration.
@@ -23,23 +23,23 @@ def test_problem_loading(problem: str) -> bool:
 
     try:
         # Load config module
-        config_path = Path('data') / problem / 'config.py'
+        config_path = Path("data") / problem / "config.py"
         spec = importlib.util.spec_from_file_location(f"{problem}_config", config_path)
         config_module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(config_module)
 
         # Check required attributes
-        assert hasattr(config_module, 'DESCRIPTION'), "Missing DESCRIPTION"
-        assert hasattr(config_module, 'load_data'), "Missing load_data function"
-        assert hasattr(config_module, 'solve'), "Missing solve function"
+        assert hasattr(config_module, "DESCRIPTION"), "Missing DESCRIPTION"
+        assert hasattr(config_module, "load_data"), "Missing load_data function"
+        assert hasattr(config_module, "solve"), "Missing solve function"
 
-        print(f"  ✓ Config loaded successfully")
+        print("  ✓ Config loaded successfully")
         print(f"  Description length: {len(config_module.DESCRIPTION)} chars")
 
         # Try loading an instance if available
-        instance_dir = Path('instances') / problem
+        instance_dir = Path("instances") / problem
         if instance_dir.exists():
-            instance_files = list(instance_dir.glob('*.*'))
+            instance_files = list(instance_dir.glob("*.*"))
             if instance_files:
                 test_file = instance_files[0]
                 print(f"  Testing instance: {test_file.name}")
@@ -49,7 +49,9 @@ def test_problem_loading(problem: str) -> bool:
                     data = data[0]
 
                 print(f"  ✓ Instance loaded: {type(data)}")
-                print(f"  Data keys: {list(data.keys()) if isinstance(data, dict) else 'Not a dict'}")
+                print(
+                    f"  Data keys: {list(data.keys()) if isinstance(data, dict) else 'Not a dict'}"
+                )
 
         return True
 
@@ -60,7 +62,7 @@ def test_problem_loading(problem: str) -> bool:
 
 def test_all_problems():
     """Test all problem types."""
-    problems = ['CFLP', 'CPMP', 'CVRP', 'FJSP', 'MDS', 'MIS', 'STP', 'TSP']
+    problems = ["CFLP", "CPMP", "CVRP", "FJSP", "MDS", "MIS", "STP", "TSP"]
 
     print("=" * 60)
     print("Testing FrontierCO System")
@@ -86,12 +88,12 @@ def test_all_problems():
     print("Checking Instance Generation")
     print("=" * 60)
 
-    instances_dir = Path('instances')
+    instances_dir = Path("instances")
     if instances_dir.exists():
         for problem in problems:
             problem_dir = instances_dir / problem
             if problem_dir.exists():
-                files = list(problem_dir.glob('*.*'))
+                files = list(problem_dir.glob("*.*"))
                 print(f"  {problem}: {len(files)} instances")
             else:
                 print(f"  {problem}: No instances directory")
@@ -104,7 +106,7 @@ def test_all_problems():
     print("Checking Claude API Setup")
     print("=" * 60)
 
-    if os.environ.get('ANTHROPIC_API_KEY'):
+    if os.environ.get("ANTHROPIC_API_KEY"):
         print("  ✓ ANTHROPIC_API_KEY is set")
     else:
         print("  ✗ ANTHROPIC_API_KEY not set")
@@ -113,6 +115,7 @@ def test_all_problems():
     # Test Anthropic SDK
     try:
         from anthropic import Anthropic
+
         print("  ✓ Anthropic SDK available")
     except ImportError:
         print("  ✗ Anthropic SDK not installed")

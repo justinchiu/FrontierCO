@@ -1,12 +1,11 @@
 import logging
 import random
-from typing import Any, Callable, cast
+from typing import Any, Callable
 
 import humanize
 from .backend import FunctionSpec, query
 from .interpreter import ExecutionResult
 from .journal import Journal, Node
-from .utils import data_preview
 from .utils.config import Config
 from .utils.metric import MetricValue, WorstMetricValue
 from .utils.response import extract_code, extract_text_up_to_code, wrap_code
@@ -45,10 +44,10 @@ review_func_spec = FunctionSpec(
 
 class Agent:
     def __init__(
-            self,
-            task_desc: str,
-            cfg: Config,
-            journal: Journal,
+        self,
+        task_desc: str,
+        cfg: Config,
+        journal: Journal,
     ):
         super().__init__()
         self.task_desc = task_desc
@@ -109,7 +108,7 @@ class Agent:
         pkg_str = ", ".join([f"`{p}`" for p in pkgs])
 
         env_prompt = {
-            "Installed Packages": f"Your solution can use any relevant python packages. Feel free to use any other packages too (all packages are already installed!)."
+            "Installed Packages": "Your solution can use any relevant python packages. Feel free to use any other packages too (all packages are already installed!)."
         }
         return env_prompt
 
@@ -121,7 +120,7 @@ class Agent:
             "No parts of the code should be skipped, don't terminate the before finishing the script. ",
             "Your response should only contain a single code block.",
             f"Be aware of the running time of the code, it should complete within {humanize.naturaldelta(self.cfg.exec.timeout)}. ",
-            'You only need to implement the `def solve(**kwargs)` function. The data loading and evaluation are all done in the grading system. ',
+            "You only need to implement the `def solve(**kwargs)` function. The data loading and evaluation are all done in the grading system. ",
         ]
         if self.acfg.expose_prediction:
             impl_guideline.append(
@@ -271,7 +270,7 @@ class Agent:
         return self._debug(parent_node)
 
     def update_data_preview(
-            self,
+        self,
     ):
         # self.data_preview = data_preview.generate(self.cfg.workspace_dir)
         self.data_preview = ""
@@ -319,42 +318,38 @@ class Agent:
                 "properties": {
                     "is_bug": {
                         "type": "boolean",
-                        "description": "true if the output log shows that the execution failed or has some bug, otherwise false. note that timeout is not a bug, but indicate the solution is not efficient enough to find results in limited time. so if you see timeout this should be false."
+                        "description": "true if the output log shows that the execution failed or has some bug, otherwise false. note that timeout is not a bug, but indicate the solution is not efficient enough to find results in limited time. so if you see timeout this should be false.",
                     },
                     "summary": {
                         "type": "string",
-                        "description": "if there is a bug, propose a fix. Otherwise, write a short summary (2-3 sentences) describing the empirical findings."
+                        "description": "if there is a bug, propose a fix. Otherwise, write a short summary (2-3 sentences) describing the empirical findings.",
                     },
                     "metric": {
                         "type": "number",
-                        "description": "If the code ran successfully, report the value of the validation metric. Otherwise, leave it null. Note that the score is normalized relative to the reference score, where a higher value is always better"
+                        "description": "If the code ran successfully, report the value of the validation metric. Otherwise, leave it null. Note that the score is normalized relative to the reference score, where a higher value is always better",
                     },
                     "lower_is_better": {
                         "type": "boolean",
-                        "description": "this is always false. so if you see a very negative score or 0.0, it usually means the solution does not meet all the constraints, and a large penalty is applied."
-                    }
+                        "description": "this is always false. so if you see a very negative score or 0.0, it usually means the solution does not meet all the constraints, and a large penalty is applied.",
+                    },
                 },
-                "required": [
-                    "is_bug",
-                    "summary",
-                    "metric",
-                    "lower_is_better"
-                ],
-                "additionalProperties": False
+                "required": ["is_bug", "summary", "metric", "lower_is_better"],
+                "additionalProperties": False,
             },
-            "strict": True
+            "strict": True,
         }
 
         response_format = {"type": "json_schema", "json_schema": output_schema}
         response = query(
-                system_message=prompt,
-                user_message=None,
-                response_format=response_format,
-                model=self.acfg.feedback.model,
-                temperature=self.acfg.feedback.temp,
-            )
+            system_message=prompt,
+            user_message=None,
+            response_format=response_format,
+            model=self.acfg.feedback.model,
+            temperature=self.acfg.feedback.temp,
+        )
 
         import json
+
         response = json.loads(response)
         print(response)
 
@@ -364,9 +359,9 @@ class Agent:
 
         node.analysis = response["summary"]
         node.is_buggy = (
-                response["is_bug"]
-                or node.exc_type is not None
-                or response["metric"] is None
+            response["is_bug"]
+            or node.exc_type is not None
+            or response["metric"] is None
         )
 
         if node.is_buggy:

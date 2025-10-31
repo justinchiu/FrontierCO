@@ -2,21 +2,21 @@ import os
 import logging
 import numpy as np
 import tempfile
-import subprocess
 import re
-from typing import Dict, Optional, Tuple, List, Any
+from typing import Dict, Optional, Tuple, List
 from omegaconf import OmegaConf
 from dataclasses import dataclass
-from typing import Optional
 from functools import partial
-import os
 
 
-def call_llm(messages, model='openai/gpt-4o', reasoning_effort=None, n=None):
+def call_llm(messages, model="openai/gpt-4o", reasoning_effort=None, n=None):
     import litellm
     from litellm import completion
+
     litellm.drop_params = True
-    response = completion(model=model, messages=messages, reasoning_effort=reasoning_effort, n=n)
+    response = completion(
+        model=model, messages=messages, reasoning_effort=reasoning_effort, n=n
+    )
     if n == 1:
         return response.choices[0].message.content
     else:
@@ -26,22 +26,22 @@ def call_llm(messages, model='openai/gpt-4o', reasoning_effort=None, n=None):
 # Import necessary components for ReEvo-based approach
 def extract_code_from_generator(content):
     """Extract code from the response of the code generator."""
-    pattern_code = r'```python(.*?)```'
+    pattern_code = r"```python(.*?)```"
     code_string = re.search(pattern_code, content, re.DOTALL)
     code_string = code_string.group(1).strip() if code_string is not None else None
     if code_string is None:
         # Find the line that starts with "def" and the line that starts with "return", and extract the code in between
-        lines = content.split('\n')
+        lines = content.split("\n")
         start = None
         end = None
         for i, line in enumerate(lines):
-            if line.startswith('def'):
+            if line.startswith("def"):
                 start = i
-            if 'return' in line:
+            if "return" in line:
                 end = i
                 break
         if start is not None and end is not None:
-            code_string = '\n'.join(lines[start:end + 1])
+            code_string = "\n".join(lines[start : end + 1])
 
     if code_string is None:
         return None
@@ -55,50 +55,50 @@ def extract_code_from_generator(content):
 
 def filter_code(code_string):
     """Remove lines containing signature and import statements."""
-    lines = code_string.split('\n')
+    lines = code_string.split("\n")
     filtered_lines = []
     for line in lines:
-        if line.startswith('def'):
+        if line.startswith("def"):
             continue
-        elif line.startswith('import'):
+        elif line.startswith("import"):
             continue
-        elif line.startswith('from'):
+        elif line.startswith("from"):
             continue
-        elif line.startswith('return'):
+        elif line.startswith("return"):
             filtered_lines.append(line)
             break
         else:
             filtered_lines.append(line)
-    code_string = '\n'.join(filtered_lines)
+    code_string = "\n".join(filtered_lines)
     return code_string
 
 
 def filter_traceback(s):
     """Extract traceback from stdout."""
-    lines = s.split('\n')
+    lines = s.split("\n")
     filtered_lines = []
     for i, line in enumerate(lines):
-        if line.startswith('Traceback'):
+        if line.startswith("Traceback"):
             for j in range(i, len(lines)):
                 filtered_lines.append(lines[j])
-            return '\n'.join(filtered_lines)
-    return ''  # Return an empty string if no Traceback is found
+            return "\n".join(filtered_lines)
+    return ""  # Return an empty string if no Traceback is found
 
 
 class ReEvoAgent:
     def __init__(
-            self,
-            problem_description: str,
-            func_name: str = "solve",
-            obj_type: str = "max",  # "max" or "min"
-            llm_model: str = "gpt-3.5-turbo",
-            temperature: float = 1.0,
-            population_size: int = 10,  # Original default from paper
-            init_population_size: int = 30,  # Original default from paper
-            mutation_rate: float = 0.5,
-            api_key: Optional[str] = None,
-            base_url: Optional[str] = None,
-            call_llm=None
+        self,
+        problem_description: str,
+        func_name: str = "solve",
+        obj_type: str = "max",  # "max" or "min"
+        llm_model: str = "gpt-3.5-turbo",
+        temperature: float = 1.0,
+        population_size: int = 10,  # Original default from paper
+        init_population_size: int = 30,  # Original default from paper
+        mutation_rate: float = 0.5,
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
+        call_llm=None,
     ):
         """
         Initialize the ReEvo agent.
@@ -136,7 +136,7 @@ class ReEvoAgent:
             population_size=population_size,
             init_population_size=init_population_size,
             mutation_rate=mutation_rate,
-            base_url=base_url
+            base_url=base_url,
         )
 
         # LLM interface
@@ -157,7 +157,9 @@ class ReEvoAgent:
         # Initialize population
         self._init_population()
 
-    def _create_config(self, population_size, init_population_size, mutation_rate, base_url):
+    def _create_config(
+        self, population_size, init_population_size, mutation_rate, base_url
+    ):
         """Create a config similar to the one used in ReEvo."""
         cfg = {
             "algorithm": "reevo",
@@ -173,13 +175,13 @@ class ReEvoAgent:
                 "obj_type": self.obj_type,
                 "problem_size": 0,
                 "func_name": self.func_name,
-                "description": self.problem_description
+                "description": self.problem_description,
             },
             "llm_client": {
                 "model": self.llm_model,
                 "temperature": self.temperature,
-                "base_url": base_url
-            }
+                "base_url": base_url,
+            },
         }
         return OmegaConf.create(cfg)
 
@@ -285,17 +287,28 @@ Refer to the format of a trivial design above. Be very creative and give `{self.
             "code": code,
             "response_id": 0,
             "exec_success": True,  # Assume it's valid
-            "obj": float('-inf') if self.obj_type == "max" else float('inf'),  # Worst possible value
+            "obj": float("-inf")
+            if self.obj_type == "max"
+            else float("inf"),  # Worst possible value
             "traceback": "",
-            "detailed_feedback": "Baseline implementation"
+            "detailed_feedback": "Baseline implementation",
         }
         self.seed_ind = seed_ind
 
         # Generate initial population
         logging.info("Generating initial population...")
         system = self.system_generator_prompt
-        user = self.user_generator_prompt + "\n" + self.seed_prompt + "\n" + self.long_term_reflection_str
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        user = (
+            self.user_generator_prompt
+            + "\n"
+            + self.seed_prompt
+            + "\n"
+            + self.long_term_reflection_str
+        )
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
 
         # Generate more diverse initial population with higher temperature
         responses = self.call_llm(
@@ -308,29 +321,37 @@ Refer to the format of a trivial design above. Be very creative and give `{self.
         for response_id, response in enumerate(responses):
             code = extract_code_from_generator(response)
             if code is not None:
-                self.population.append({
-                    "code": code,
-                    "response_id": response_id,
-                    "exec_success": True,  # Will be updated after evaluation
-                    "obj": None,  # Will be updated after evaluation
-                    "solution_id": self.solution_counter,
-                    "traceback": "",
-                    "detailed_feedback": ""
-                })
+                self.population.append(
+                    {
+                        "code": code,
+                        "response_id": response_id,
+                        "exec_success": True,  # Will be updated after evaluation
+                        "obj": None,  # Will be updated after evaluation
+                        "solution_id": self.solution_counter,
+                        "traceback": "",
+                        "detailed_feedback": "",
+                    }
+                )
                 self.pending_solutions[self.solution_counter] = self.population[-1]
                 self.solution_counter += 1
 
     def _rank_select(self) -> List[Dict]:
         """Select individuals with probability proportional to their rank."""
         # Filter out individuals without scores or failed execution
-        valid_population = [ind for ind in self.population if ind["exec_success"] and ind["obj"] is not None]
+        valid_population = [
+            ind
+            for ind in self.population
+            if ind["exec_success"] and ind["obj"] is not None
+        ]
 
         if len(valid_population) < 2:
             return None
 
         # Sort population by objective value (higher is better for max, lower for min)
         if self.obj_type == "max":
-            valid_population = sorted(valid_population, key=lambda x: x["obj"], reverse=True)
+            valid_population = sorted(
+                valid_population, key=lambda x: x["obj"], reverse=True
+            )
         else:
             valid_population = sorted(valid_population, key=lambda x: x["obj"])
 
@@ -387,7 +408,10 @@ Score: {better_ind["obj"]}
 
 You respond with some hints for designing better solutions, based on the two code versions and their performance feedback. Use less than 50 words."""
 
-        message = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        message = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
         return message, worse_code, better_code
 
     def _long_term_reflection(self, short_term_reflections: List[str]) -> None:
@@ -404,14 +428,19 @@ Below are some newly gained insights.
 
 Write constructive hints for designing better solutions, based on prior reflections and new insights and using less than 50 words."""
 
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
         self.long_term_reflection_str = self.call_llm(messages)
 
         # Log the long-term reflection for transparency
         logging.info(f"Long-term reflection updated: {self.long_term_reflection_str}")
 
         # Write to file for persistence
-        with open(f"{self.workspace}/long_term_reflection_iter_{self.iteration}.txt", 'w') as f:
+        with open(
+            f"{self.workspace}/long_term_reflection_iter_{self.iteration}.txt", "w"
+        ) as f:
             f.write(self.long_term_reflection_str)
 
     def _crossover(self, reflection: str, worse_code: str, better_code: str) -> Dict:
@@ -430,7 +459,10 @@ Write constructive hints for designing better solutions, based on prior reflecti
             func_name=self.func_name,
         )
 
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
         response = self.call_llm(messages)
 
         code = extract_code_from_generator(response)
@@ -444,7 +476,7 @@ Write constructive hints for designing better solutions, based on prior reflecti
                 "traceback": "",
                 "detailed_feedback": "",
                 "operation": "crossover",
-                "reflections": reflection
+                "reflections": reflection,
             }
             self.function_evals += 1
             self.solution_counter += 1
@@ -460,7 +492,9 @@ Write constructive hints for designing better solutions, based on prior reflecti
         func_signature1 = f"def {self.func_name}(**kwargs):"
 
         # Include both the long-term reflection and performance details in the mutation
-        elitist_performance = f"Score: {self.elitist['obj']}\n{self.elitist.get('detailed_feedback', '')}"
+        elitist_performance = (
+            f"Score: {self.elitist['obj']}\n{self.elitist.get('detailed_feedback', '')}"
+        )
 
         user = self.mutation_prompt.format(
             user_generator=self.user_generator_prompt,
@@ -471,7 +505,10 @@ Write constructive hints for designing better solutions, based on prior reflecti
             func_name=self.func_name,
         )
 
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
         response = self.call_llm(messages)
 
         code = extract_code_from_generator(response)
@@ -486,7 +523,7 @@ Write constructive hints for designing better solutions, based on prior reflecti
                 "detailed_feedback": "",
                 "operation": "mutation",
                 "parent": self.elitist["solution_id"],
-                "reflections": self.long_term_reflection_str
+                "reflections": self.long_term_reflection_str,
             }
             self.function_evals += 1
             self.solution_counter += 1
@@ -495,17 +532,25 @@ Write constructive hints for designing better solutions, based on prior reflecti
 
     def _update_elitist(self) -> None:
         """Update the elitist individual."""
-        valid_population = [ind for ind in self.population if ind["exec_success"] and ind["obj"] is not None]
+        valid_population = [
+            ind
+            for ind in self.population
+            if ind["exec_success"] and ind["obj"] is not None
+        ]
 
         if not valid_population:
             return
 
         if self.obj_type == "max":
             best_obj = max(ind["obj"] for ind in valid_population)
-            best_idx = next(i for i, ind in enumerate(valid_population) if ind["obj"] == best_obj)
+            best_idx = next(
+                i for i, ind in enumerate(valid_population) if ind["obj"] == best_obj
+            )
         else:
             best_obj = min(ind["obj"] for ind in valid_population)
-            best_idx = next(i for i, ind in enumerate(valid_population) if ind["obj"] == best_obj)
+            best_idx = next(
+                i for i, ind in enumerate(valid_population) if ind["obj"] == best_obj
+            )
 
         best_individual = valid_population[best_idx]
 
@@ -513,13 +558,18 @@ Write constructive hints for designing better solutions, based on prior reflecti
             self.elitist = best_individual
             logging.info(f"First elitist set with objective value: {best_obj}")
         else:
-            if (self.obj_type == "max" and best_obj > self.elitist["obj"]) or \
-                    (self.obj_type == "min" and best_obj < self.elitist["obj"]):
+            if (self.obj_type == "max" and best_obj > self.elitist["obj"]) or (
+                self.obj_type == "min" and best_obj < self.elitist["obj"]
+            ):
                 prev_obj = self.elitist["obj"]
                 self.elitist = best_individual
-                logging.info(f"New elitist found with objective value: {best_obj} (improved from {prev_obj})")
+                logging.info(
+                    f"New elitist found with objective value: {best_obj} (improved from {prev_obj})"
+                )
                 # Save the elitist code to a file for persistence
-                with open(f"{self.workspace}/elitist_code_iter_{self.iteration}.py", 'w') as f:
+                with open(
+                    f"{self.workspace}/elitist_code_iter_{self.iteration}.py", "w"
+                ) as f:
                     f.write(best_individual["code"])
 
     def get_solution(self) -> Tuple[str, int]:
@@ -540,7 +590,16 @@ Write constructive hints for designing better solutions, based on prior reflecti
         logging.info(f"Starting iteration {self.iteration}")
 
         # If we have enough evaluated individuals
-        if len([ind for ind in self.population if ind["exec_success"] and ind["obj"] is not None]) >= 2:
+        if (
+            len(
+                [
+                    ind
+                    for ind in self.population
+                    if ind["exec_success"] and ind["obj"] is not None
+                ]
+            )
+            >= 2
+        ):
             # Select parents
             selected_population = self._rank_select()
 
@@ -555,7 +614,10 @@ Write constructive hints for designing better solutions, based on prior reflecti
                     reflection_prompt = f"\n\nBased on previous solutions, here are some tips to consider:\n{self.long_term_reflection_str}"
 
                 user = self.user_generator_prompt + reflection_prompt
-                messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+                messages = [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ]
                 response = self.call_llm(messages)
                 code = extract_code_from_generator(response)
                 individual = {
@@ -566,7 +628,7 @@ Write constructive hints for designing better solutions, based on prior reflecti
                     "solution_id": self.solution_counter,
                     "traceback": "",
                     "detailed_feedback": "",
-                    "operation": "fallback_new"
+                    "operation": "fallback_new",
                 }
                 self.pending_solutions[self.solution_counter] = individual
                 solution_id = self.solution_counter
@@ -586,7 +648,9 @@ Write constructive hints for designing better solutions, based on prior reflecti
                 parent_1 = selected_population[i]
                 parent_2 = selected_population[i + 1]
 
-                message, worse_code, better_code = self._short_term_reflection(parent_1, parent_2)
+                message, worse_code, better_code = self._short_term_reflection(
+                    parent_1, parent_2
+                )
                 reflection_messages.append(message)
                 worse_codes.append(worse_code)
                 better_codes.append(better_code)
@@ -594,11 +658,14 @@ Write constructive hints for designing better solutions, based on prior reflecti
             # Get reflections
             reflections = []
             for message in reflection_messages:
-                reflections.append(self.call_llm(message, model='gpt-4o-mini'))
+                reflections.append(self.call_llm(message, model="gpt-4o-mini"))
 
             # Save short-term reflections for analysis
             for i, reflection in enumerate(reflections):
-                with open(f"{self.workspace}/short_term_reflection_iter_{self.iteration}_{i}.txt", 'w') as f:
+                with open(
+                    f"{self.workspace}/short_term_reflection_iter_{self.iteration}_{i}.txt",
+                    "w",
+                ) as f:
                     f.write(reflection)
 
             # Update long-term reflection
@@ -614,9 +681,7 @@ Write constructive hints for designing better solutions, based on prior reflecti
                 logging.info("Performing crossover")
                 idx = np.random.randint(len(reflections))
                 individual = self._crossover(
-                    reflections[idx],
-                    worse_codes[idx],
-                    better_codes[idx]
+                    reflections[idx], worse_codes[idx], better_codes[idx]
                 )
 
             if individual is not None:
@@ -624,7 +689,9 @@ Write constructive hints for designing better solutions, based on prior reflecti
                 return individual["code"], individual["solution_id"]
 
         # If we don't have enough evaluated individuals or evolution failed, generate a new one
-        logging.info("Generating a new solution (not enough evaluated individuals or evolution failed)")
+        logging.info(
+            "Generating a new solution (not enough evaluated individuals or evolution failed)"
+        )
         system = self.system_generator_prompt
 
         # Include long-term reflection if available
@@ -633,7 +700,10 @@ Write constructive hints for designing better solutions, based on prior reflecti
             reflection_prompt = f"\n\nBased on previous solutions, here are some tips to consider:\n{self.long_term_reflection_str}"
 
         user = self.user_generator_prompt + reflection_prompt
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
         response = self.call_llm(messages)
         code = extract_code_from_generator(response)
         individual = {
@@ -644,7 +714,7 @@ Write constructive hints for designing better solutions, based on prior reflecti
             "solution_id": self.solution_counter,
             "traceback": "",
             "detailed_feedback": "",
-            "operation": "new"
+            "operation": "new",
         }
         self.pending_solutions[self.solution_counter] = individual
         solution_id = self.solution_counter
@@ -652,7 +722,9 @@ Write constructive hints for designing better solutions, based on prior reflecti
         self.function_evals += 1
         return code, solution_id
 
-    def receive_score(self, solution_id: int, score: float, detailed_score: Optional[str] = None) -> None:
+    def receive_score(
+        self, solution_id: int, score: float, detailed_score: Optional[str] = None
+    ) -> None:
         """
         Receive the evaluation score for a solution.
 
@@ -693,14 +765,19 @@ Write constructive hints for designing better solutions, based on prior reflecti
         if individual.get("operation"):
             log_msg += f" (operation: {individual['operation']})"
 
-        valid_count = len([ind for ind in self.population if ind["exec_success"] and ind["obj"] is not None])
+        valid_count = len(
+            [
+                ind
+                for ind in self.population
+                if ind["exec_success"] and ind["obj"] is not None
+            ]
+        )
         log_msg += f" | Valid solutions: {valid_count}/{len(self.population)}"
 
         if self.elitist:
             log_msg += f" | Best score: {self.elitist['obj']}"
 
         logging.info(log_msg)
-
 
 
 @dataclass
@@ -710,12 +787,19 @@ class Solution:
     feedback: Optional[str] = None
     response: Optional[str] = None
 
+
 class ReEvo:
     def __str__(self):
-        return f"Greedy Refinement"
+        return "Greedy Refinement"
 
-    def __init__(self, problem_description, timeout=10, model='openai/o3-mini', max_iter=64,
-                 reasoning_effort='medium'):
+    def __init__(
+        self,
+        problem_description,
+        timeout=10,
+        model="openai/o3-mini",
+        max_iter=64,
+        reasoning_effort="medium",
+    ):
         self.problem_description = problem_description
         self.timeout = timeout
         self.model = model
@@ -730,7 +814,7 @@ class ReEvo:
             population_size=10,
             init_population_size=4,
             mutation_rate=0.5,
-            temperature=0.7
+            temperature=0.7,
         )
 
     def step(self):

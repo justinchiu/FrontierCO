@@ -1,7 +1,6 @@
 import numpy as np
 import random
 import time
-from collections import defaultdict
 
 
 class Solution:
@@ -45,7 +44,9 @@ class Cluster:
         if min_len == max_len:
             return random.choice(self.solutions)
 
-        normalized_lengths = [(l - min_len) / (max_len - min_len + 1e-6) for l in lengths]
+        normalized_lengths = [
+            (l - min_len) / (max_len - min_len + 1e-6) for l in lengths
+        ]
         probs = softmax(-np.array(normalized_lengths))
         return self.solutions[np.random.choice(len(self.solutions), p=probs)]
 
@@ -57,7 +58,7 @@ class Island:
         self.solution_template = solution_template
         self.functions_per_prompt = functions_per_prompt
         self.clusters = {}  # score -> Cluster
-        self.best_score = float('-inf')
+        self.best_score = float("-inf")
         self.best_solution = None
         self.next_version = 0
 
@@ -91,7 +92,9 @@ class Island:
         chosen_scores = scores[:num_solutions]
 
         # Sample solutions from each chosen cluster
-        chosen_solutions = [self.clusters[score].sample_solution() for score in chosen_scores]
+        chosen_solutions = [
+            self.clusters[score].sample_solution() for score in chosen_scores
+        ]
 
         # Generate prompt with previous solutions
         prompt = self._generate_prompt(chosen_solutions)
@@ -102,33 +105,43 @@ class Island:
     def _generate_prompt(self, solutions):
         """Create a prompt that incorporates the previous solutions."""
         prompt = self.solution_template + "\n\n"
-        prompt += ("# Here are some previous solutions for reference. "
-                   "Note that the score is normalized relative to the reference score, "
-                   "where a higher value is always better "
-                   "(score 1.0 mean the performance is same as the reference score):\n\n")
+        prompt += (
+            "# Here are some previous solutions for reference. "
+            "Note that the score is normalized relative to the reference score, "
+            "where a higher value is always better "
+            "(score 1.0 mean the performance is same as the reference score):\n\n"
+        )
 
         for i, solution in enumerate(solutions):
             prompt += f"# Solution {i + 1} (score: {solution.score}):\n"
             prompt += solution.code + "\n\n"
             prompt += "Per instances score:" + solution.score_detail + "\n\n"
 
-        prompt += ("# Please provide an improved solution that addresses the limitations of previous attempts. "
-                   "You can analyse above evaluation results and think about how to improve it."
-                   "For this you should first outline a brief plan in natural language for how the solution can be improved and "
-                   "then implement this improvement in Python based on the provided previous solution."
-                   "Ensure your algorithm is as effective as possible. You may use any Python package. "
-                   "Your new solution should be significantly different and better than previous solution. "
-                   "Enclose all your code within a code block: ```python ... ``` and name the main function `def solve(**kwargs) "
-                   "Do not use -----, make sure use ```python ... ``` to enclose your code. "
-                   "Your function has timeout; aim to return the best possible results within this limit.")
+        prompt += (
+            "# Please provide an improved solution that addresses the limitations of previous attempts. "
+            "You can analyse above evaluation results and think about how to improve it."
+            "For this you should first outline a brief plan in natural language for how the solution can be improved and "
+            "then implement this improvement in Python based on the provided previous solution."
+            "Ensure your algorithm is as effective as possible. You may use any Python package. "
+            "Your new solution should be significantly different and better than previous solution. "
+            "Enclose all your code within a code block: ```python ... ``` and name the main function `def solve(**kwargs) "
+            "Do not use -----, make sure use ```python ... ``` to enclose your code. "
+            "Your function has timeout; aim to return the best possible results within this limit."
+        )
         return prompt
 
 
 class Funsearch:
     """Implementation of the Funsearch methodology for operations research problems."""
 
-    def __init__(self, problem_description, num_islands=10, functions_per_prompt=2,
-                 reset_period=4 * 60 * 60, timeout=10):
+    def __init__(
+        self,
+        problem_description,
+        num_islands=10,
+        functions_per_prompt=2,
+        reset_period=4 * 60 * 60,
+        timeout=10,
+    ):
         """Initialize the Funsearch system.
 
         Args:
@@ -141,15 +154,19 @@ class Funsearch:
         self.problem_description = problem_description
 
         # Add problem description to the template
-        full_template = (f"You are an expert in Operation Research problem. Solve the following problem:\n\n"
-                         f"# Problem Description:\n{problem_description}\n\n"
-                         f"Ensure your algorithm is as effective as possible. You may use any Python package. "
-                         f"Enclose all your code within a code block: ```python ... ``` and name the main function `def solve(**kwargs)`. "
-                         f"Your function has a {timeout}-second timeout; aim to return the best possible results within this limit.")
+        full_template = (
+            f"You are an expert in Operation Research problem. Solve the following problem:\n\n"
+            f"# Problem Description:\n{problem_description}\n\n"
+            f"Ensure your algorithm is as effective as possible. You may use any Python package. "
+            f"Enclose all your code within a code block: ```python ... ``` and name the main function `def solve(**kwargs)`. "
+            f"Your function has a {timeout}-second timeout; aim to return the best possible results within this limit."
+        )
 
         # Initialize islands
         self.num_islands = num_islands
-        self.islands = [Island(full_template, functions_per_prompt) for _ in range(num_islands)]
+        self.islands = [
+            Island(full_template, functions_per_prompt) for _ in range(num_islands)
+        ]
 
         # Track prompt information
         self.prompts = {}  # prompt_id -> (island_id, version, solution)
@@ -160,7 +177,7 @@ class Funsearch:
         self.last_reset_time = time.time()
 
         # Best solution tracking
-        self.best_scores = [float('-inf')] * num_islands
+        self.best_scores = [float("-inf")] * num_islands
         self.best_solutions = [None] * num_islands
 
     def get_prompt(self):
@@ -228,13 +245,17 @@ class Funsearch:
             donor_id = indices[-(i % (self.num_islands - num_to_reset) + 1)]
 
             # Create a new island with the same template
-            self.islands[island_id] = Island(self.islands[island_id].solution_template,
-                                             self.islands[island_id].functions_per_prompt)
+            self.islands[island_id] = Island(
+                self.islands[island_id].solution_template,
+                self.islands[island_id].functions_per_prompt,
+            )
 
             # Seed it with the best solution from the donor island
             if self.best_solutions[donor_id] is not None:
                 donor_solution = self.best_solutions[donor_id]
-                self.islands[island_id].register_solution(donor_solution, donor_solution.score)
+                self.islands[island_id].register_solution(
+                    donor_solution, donor_solution.score
+                )
 
             # Reset the best score for this island
             self.best_scores[island_id] = self.islands[island_id].best_score
