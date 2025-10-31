@@ -14,16 +14,8 @@ from typing import Dict, List, Any, Generator
 import importlib.util
 from datetime import datetime
 
-# Add FrontierCO paths
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from anthropic import Anthropic
 
-# Import Anthropic SDK for Claude API access
-try:
-    from anthropic import Anthropic
-except ImportError:
-    print("Error: anthropic SDK not installed")
-    print("Install with: uv add anthropic")
-    sys.exit(1)
 
 class FrontierCOTraceCollector:
     """Collect solution traces from Claude 4.5 Sonnet for FrontierCO problems."""
@@ -105,24 +97,52 @@ class FrontierCOTraceCollector:
         files = list(instance_dir.glob(f"*{ext}"))
         return sorted(files)
 
+    def get_small_example(self, problem: str, load_data) -> Dict[str, Any]:
+        """Get a small example instance to show the data format.
+
+        Args:
+            problem: Problem type
+            load_data: Function to load instance data
+
+        Returns:
+            Small example instance data
+        """
+        # Get the smallest instance file for this problem
+        instance_files = self.get_instance_files(problem)
+        if not instance_files:
+            return {}
+
+        # Try to find the smallest file
+        smallest_file = min(instance_files, key=lambda f: f.stat().st_size)
+
+        # Load the small example
+        example_data = load_data(str(smallest_file))
+        if isinstance(example_data, list) and len(example_data) > 0:
+            example_data = example_data[0]
+
+        return example_data
+
     def create_prompt(self, problem: str, description: str,
-                     instance_data: Dict[str, Any]) -> str:
+                     instance_data: Dict[str, Any], instance_name: str = None) -> str:
         """Create the prompt for Claude.
 
         Args:
             problem: Problem type
             description: Problem description
-            instance_data: Instance data dictionary
+            instance_data: Instance data dictionary (small example for format)
+            instance_name: Name of the actual instance being solved (optional)
 
         Returns:
             Formatted prompt string
         """
+        instance_note = f"\nNote: You will be solving instance '{instance_name}', but the format is shown below.\n" if instance_name else ""
+
         prompt = f"""You are solving an instance of the {self.PROBLEM_CONFIGS[problem]['name']} ({problem}).
 
 PROBLEM DESCRIPTION:
 {description}
-
-INSTANCE DATA:
+{instance_note}
+EXAMPLE INSTANCE DATA FORMAT:
 {json.dumps(instance_data, indent=2)}
 
 TASK:
@@ -139,6 +159,7 @@ Important requirements:
 - The function should be self-contained and not rely on external imports except standard library
 - Include clear comments explaining your approach
 - Focus on solution quality while being computationally efficient
+- The function must work for instances of any size, not just the example shown
 
 Provide ONLY the Python code for the solve function, no additional explanation."""
 
@@ -195,28 +216,23 @@ Provide ONLY the Python code for the solve function, no additional explanation."
                 'timestamp': datetime.now().isoformat()
             }
 
-    def collect_trace(self, problem: str, instance_file: Path) -> Dict[str, Any]:
+    def collect_trace(self, problem: str, instance_file: Path,
+                     description: str, example_data: Dict[str, Any]) -> Dict[str, Any]:
         """Collect a single trace for an instance.
 
         Args:
             problem: Problem type
             instance_file: Path to instance file
+            description: Problem description
+            example_data: Small example instance data for format
 
         Returns:
             Trace dictionary
         """
         print(f"  Processing {instance_file.name}...")
 
-        # Load problem configuration
-        description, load_data, _ = self.load_problem_config(problem)
-
-        # Load instance data
-        instance_data = load_data(str(instance_file))
-        if isinstance(instance_data, list) and len(instance_data) > 0:
-            instance_data = instance_data[0]
-
-        # Create prompt
-        prompt = self.create_prompt(problem, description, instance_data)
+        # Create prompt using small example format
+        prompt = self.create_prompt(problem, description, example_data, instance_file.name)
 
         # Query Claude
         response = self.query_claude(prompt)
@@ -225,7 +241,7 @@ Provide ONLY the Python code for the solve function, no additional explanation."
         trace = {
             'problem': problem,
             'instance': instance_file.name,
-            'instance_data': instance_data,
+            'example_format': example_data,  # Store the example format used
             'prompt': prompt,
             'response': response,
             'timestamp': datetime.now().isoformat()
@@ -251,6 +267,13 @@ Provide ONLY the Python code for the solve function, no additional explanation."
             print(f"Processing {problem} - {self.PROBLEM_CONFIGS[problem]['name']}")
             print(f"{'='*50}")
 
+            # Load problem configuration once
+            description, load_data, _ = self.load_problem_config(problem)
+
+            # Get a small example for this problem type (for showing format)
+            print(f"  Loading small example for format...")
+            example_data = self.get_small_example(problem, load_data)
+
             # Get instance files
             instance_files = self.get_instance_files(problem)
 
@@ -266,7 +289,7 @@ Provide ONLY the Python code for the solve function, no additional explanation."
             # Collect traces for each instance
             problem_traces = []
             for instance_file in instance_files:
-                trace = self.collect_trace(problem, instance_file)
+                trace = self.collect_trace(problem, instance_file, description, example_data)
                 problem_traces.append(trace)
 
                 # Save individual trace immediately
