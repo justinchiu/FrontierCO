@@ -9,12 +9,25 @@ import sys
 import json
 import time
 import argparse
+import asyncio
 from pathlib import Path
 from typing import Dict, List, Any, Generator
 import importlib.util
 from datetime import datetime
+import logging
 
-from anthropic import Anthropic
+from anthropic import AsyncAnthropic, RateLimitError, APIError
+from tenacity import (
+    retry,
+    stop_after_attempt,
+    wait_exponential,
+    retry_if_exception_type,
+    before_sleep_log
+)
+from evaluation.yield_evaluate import run_yielding_instance_with_timeout
+
+# Setup logging for retry
+logger = logging.getLogger(__name__)
 
 
 class FrontierCOTraceCollector:
@@ -33,29 +46,36 @@ class FrontierCOTraceCollector:
 
     def __init__(self, model: str = "claude-sonnet-4-5-20250929",
                  base_dir: str = ".",
-                 output_dir: str = "traces"):
+                 output_dir: str = "traces",
+                 max_concurrent: int = 32,
+                 eval_timeout: int = 30):
         """Initialize the trace collector.
 
         Args:
             model: Model identifier for Claude
             base_dir: Base directory of FrontierCO repo
             output_dir: Directory to save traces
+            max_concurrent: Maximum number of concurrent API calls
+            eval_timeout: Timeout in seconds for evaluating each solution
         """
         self.model = model
         self.base_dir = Path(base_dir)
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.max_concurrent = max_concurrent
+        self.eval_timeout = eval_timeout
 
-        # Initialize Anthropic client
+        # Initialize Anthropic async client
         api_key = os.environ.get('ANTHROPIC_API_KEY')
         if not api_key:
             raise ValueError("ANTHROPIC_API_KEY environment variable not set")
-        self.client = Anthropic(api_key=api_key)
+        self.async_client = AsyncAnthropic(api_key=api_key)
 
-        # Track costs
+        # Track costs (needs to be thread-safe for async)
         self.total_input_tokens = 0
         self.total_output_tokens = 0
         self.total_cost = 0.0
+        self._token_lock = asyncio.Lock()
 
     def load_problem_config(self, problem: str) -> tuple:
         """Load problem configuration and functions.
@@ -165,8 +185,14 @@ Provide ONLY the Python code for the solve function, no additional explanation."
 
         return prompt
 
-    def query_claude(self, prompt: str) -> Dict[str, Any]:
-        """Query Claude 4.5 Sonnet for a solution.
+    @retry(
+        retry=retry_if_exception_type((RateLimitError, APIError)),
+        wait=wait_exponential(multiplier=1, min=4, max=60),
+        stop=stop_after_attempt(5),
+        before_sleep=before_sleep_log(logger, logging.WARNING)
+    )
+    async def query_claude(self, prompt: str) -> Dict[str, Any]:
+        """Query Claude 4.5 Sonnet for a solution asynchronously with retry logic.
 
         Args:
             prompt: The prompt to send
@@ -175,31 +201,53 @@ Provide ONLY the Python code for the solve function, no additional explanation."
             Dictionary with response and metadata
         """
         try:
-            # Call Claude API using official SDK
-            response = self.client.messages.create(
-                model=self.model,
-                max_tokens=4000,
-                temperature=0.7,
-                messages=[
+            # Prepare API call parameters
+            api_params = {
+                "model": self.model,
+                "max_tokens": 16000,
+                "temperature": 1,
+                "messages": [
                     {"role": "user", "content": prompt}
                 ]
-            )
+            }
 
-            # Extract code from response
-            content = response.content[0].text if response.content else ""
+            # Add extended thinking for models that support it (Claude 3.7+)
+            # Extended thinking is available for claude-3-7-sonnet and later
+            if "claude-3-7" in self.model or "claude-4" in self.model or "claude-sonnet-4" in self.model:
+                api_params["thinking"] = {
+                    "type": "enabled",
+                    "budget_tokens": 4000
+                }
 
-            # Update token counts (Claude 4.5 Sonnet pricing)
+            # Call Claude API using official async SDK
+            response = await self.async_client.messages.create(**api_params)
+
+            # Extract code and thinking from response
+            # With extended thinking, response.content contains multiple blocks
+            content = ""
+            thinking_content = None
+
+            for block in response.content:
+                if hasattr(block, 'type'):
+                    if block.type == 'text':
+                        content = block.text
+                    elif block.type == 'thinking':
+                        thinking_content = block.text
+
+            # Update token counts (Claude 4.5 Sonnet pricing) - thread-safe
             input_tokens = response.usage.input_tokens
             output_tokens = response.usage.output_tokens
-            self.total_input_tokens += input_tokens
-            self.total_output_tokens += output_tokens
 
-            # Calculate cost (Claude 4.5 Sonnet: $3/1M input, $15/1M output)
-            input_cost = input_tokens * 0.003 / 1000
-            output_cost = output_tokens * 0.015 / 1000
-            self.total_cost += input_cost + output_cost
+            async with self._token_lock:
+                self.total_input_tokens += input_tokens
+                self.total_output_tokens += output_tokens
 
-            return {
+                # Calculate cost (Claude 4.5 Sonnet: $3/1M input, $15/1M output)
+                input_cost = input_tokens * 0.003 / 1000
+                output_cost = output_tokens * 0.015 / 1000
+                self.total_cost += input_cost + output_cost
+
+            result = {
                 'success': True,
                 'code': content,
                 'input_tokens': input_tokens,
@@ -209,33 +257,125 @@ Provide ONLY the Python code for the solve function, no additional explanation."
                 'timestamp': datetime.now().isoformat()
             }
 
+            # Add thinking if present
+            if thinking_content:
+                result['thinking'] = thinking_content
+
+            return result
+
+        except (RateLimitError, APIError) as e:
+            # Re-raise to trigger retry
+            logger.warning(f"Retryable error occurred: {type(e).__name__}: {str(e)}")
+            raise
         except Exception as e:
+            # Non-retryable error, return error dict
             return {
                 'success': False,
                 'error': str(e),
                 'timestamp': datetime.now().isoformat()
             }
 
-    def collect_trace(self, problem: str, instance_file: Path,
-                     description: str, example_data: Dict[str, Any]) -> Dict[str, Any]:
-        """Collect a single trace for an instance.
+    def evaluate_solution(self, problem: str, instance_file: Path,
+                         generated_code: str, load_data, config_path: Path,
+                         timeout: int = 30) -> Dict[str, Any]:
+        """Evaluate a generated solution on an instance using the repo's evaluation system.
+
+        Args:
+            problem: Problem type
+            instance_file: Path to instance file
+            generated_code: The generated solve function code
+            load_data: Function to load instance data
+            config_path: Path to the problem's config.py
+            timeout: Timeout in seconds for solution generation
+
+        Returns:
+            Dictionary with evaluation results
+        """
+        try:
+            # Load the actual instance data
+            instance_data = load_data(str(instance_file))
+            if isinstance(instance_data, list) and len(instance_data) > 0:
+                instance_data = instance_data[0]
+
+            # Extract code from markdown code blocks if present
+            code = generated_code
+            if '```python' in code:
+                # Extract code from markdown
+                parts = code.split('```python')
+                if len(parts) > 1:
+                    code = parts[1].split('```')[0].strip()
+            elif '```' in code:
+                parts = code.split('```')
+                if len(parts) > 1:
+                    code = parts[1].strip()
+
+            # Use the repo's evaluation system which handles:
+            # - Running in subprocess
+            # - Collecting yielded solutions
+            # - Timeout handling
+            # - Process cleanup
+            result = run_yielding_instance_with_timeout(
+                instance_data,
+                code,
+                str(config_path),
+                timeout
+            )
+
+            # Check if result is a score or an error message
+            if isinstance(result, (int, float)):
+                return {
+                    'success': True,
+                    'score': result
+                }
+            else:
+                # Result is an error message
+                return {
+                    'success': False,
+                    'error': str(result)
+                }
+
+        except Exception as e:
+            return {
+                'success': False,
+                'error': f'Evaluation error: {str(e)}'
+            }
+
+    async def collect_trace(self, problem: str, instance_file: Path,
+                           description: str, example_data: Dict[str, Any],
+                           load_data, config_path: Path) -> Dict[str, Any]:
+        """Collect a single trace for an instance asynchronously.
 
         Args:
             problem: Problem type
             instance_file: Path to instance file
             description: Problem description
             example_data: Small example instance data for format
+            load_data: Function to load instance data
+            config_path: Path to the problem's config.py
 
         Returns:
             Trace dictionary
         """
-        print(f"  Processing {instance_file.name}...")
+        print(f"  Starting {instance_file.name}...")
 
         # Create prompt using small example format
         prompt = self.create_prompt(problem, description, example_data, instance_file.name)
 
-        # Query Claude
-        response = self.query_claude(prompt)
+        # Query Claude asynchronously
+        response = await self.query_claude(prompt)
+
+        # Evaluate the generated solution if successful
+        evaluation = None
+        if response.get('success') and response.get('code'):
+            print(f"  Evaluating {instance_file.name}...")
+            # Run evaluation in thread pool executor to avoid blocking the event loop
+            # The evaluation uses multiprocessing internally, so we need to run it in a separate thread
+            loop = asyncio.get_event_loop()
+            evaluation = await loop.run_in_executor(
+                None,  # Use default executor
+                self.evaluate_solution,
+                problem, instance_file, response['code'], load_data, config_path, self.eval_timeout
+            )
 
         # Create trace record
         trace = {
@@ -244,14 +384,22 @@ Provide ONLY the Python code for the solve function, no additional explanation."
             'example_format': example_data,  # Store the example format used
             'prompt': prompt,
             'response': response,
+            'evaluation': evaluation,
             'timestamp': datetime.now().isoformat()
         }
 
+        # Save individual trace immediately
+        trace_file = self.output_dir / f"{problem}_{instance_file.stem}_trace.json"
+        with open(trace_file, 'w') as f:
+            json.dump(trace, f, indent=2)
+
+        print(f"  Completed {instance_file.name}")
+
         return trace
 
-    def collect_all_traces(self, problems: List[str] = None,
-                          max_instances_per_problem: int = None):
-        """Collect traces for all problems and instances.
+    async def collect_all_traces_async(self, problems: List[str] = None,
+                                      max_instances_per_problem: int = None):
+        """Collect traces for all problems and instances asynchronously.
 
         Args:
             problems: List of problems to process (None = all)
@@ -262,13 +410,24 @@ Provide ONLY the Python code for the solve function, no additional explanation."
 
         all_traces = {}
 
+        # Create a semaphore to limit concurrent API calls
+        semaphore = asyncio.Semaphore(self.max_concurrent)
+
+        async def limited_collect_trace(problem, instance_file, description, example_data, load_data, config_path):
+            """Wrapper to limit concurrent API calls."""
+            async with semaphore:
+                return await self.collect_trace(problem, instance_file, description, example_data, load_data, config_path)
+
         for problem in problems:
             print(f"\n{'='*50}")
             print(f"Processing {problem} - {self.PROBLEM_CONFIGS[problem]['name']}")
             print(f"{'='*50}")
 
             # Load problem configuration once
-            description, load_data, _ = self.load_problem_config(problem)
+            description, load_data, solve_func = self.load_problem_config(problem)
+
+            # Get config path for evaluation
+            config_path = self.base_dir / 'data' / problem / 'config.py'
 
             # Get a small example for this problem type (for showing format)
             print(f"  Loading small example for format...")
@@ -285,20 +444,15 @@ Provide ONLY the Python code for the solve function, no additional explanation."
                 instance_files = instance_files[:max_instances_per_problem]
 
             print(f"  Found {len(instance_files)} instances")
+            print(f"  Processing all instances concurrently (max {self.max_concurrent} at a time)...")
 
-            # Collect traces for each instance
-            problem_traces = []
-            for instance_file in instance_files:
-                trace = self.collect_trace(problem, instance_file, description, example_data)
-                problem_traces.append(trace)
+            # Collect traces for all instances concurrently
+            tasks = [
+                limited_collect_trace(problem, instance_file, description, example_data, load_data, config_path)
+                for instance_file in instance_files
+            ]
 
-                # Save individual trace immediately
-                trace_file = self.output_dir / f"{problem}_{instance_file.stem}_trace.json"
-                with open(trace_file, 'w') as f:
-                    json.dump(trace, f, indent=2)
-
-                # Small delay to avoid rate limits
-                time.sleep(1)
+            problem_traces = await asyncio.gather(*tasks)
 
             all_traces[problem] = problem_traces
 
@@ -314,12 +468,31 @@ Provide ONLY the Python code for the solve function, no additional explanation."
         with open(complete_trace_file, 'w') as f:
             json.dump(all_traces, f, indent=2)
 
+        # Calculate evaluation statistics
+        total_instances = sum(len(traces) for traces in all_traces.values())
+        successful_generations = 0
+        successful_evaluations = 0
+        failed_evaluations = 0
+
+        for problem, traces in all_traces.items():
+            for trace in traces:
+                if trace.get('response', {}).get('success'):
+                    successful_generations += 1
+                if trace.get('evaluation'):
+                    if trace['evaluation'].get('success'):
+                        successful_evaluations += 1
+                    else:
+                        failed_evaluations += 1
+
         # Save summary
         summary = {
             'timestamp': datetime.now().isoformat(),
             'model': self.model,
             'problems_processed': list(all_traces.keys()),
-            'total_instances': sum(len(traces) for traces in all_traces.values()),
+            'total_instances': total_instances,
+            'successful_generations': successful_generations,
+            'successful_evaluations': successful_evaluations,
+            'failed_evaluations': failed_evaluations,
             'total_input_tokens': self.total_input_tokens,
             'total_output_tokens': self.total_output_tokens,
             'total_tokens': self.total_input_tokens + self.total_output_tokens,
@@ -335,6 +508,9 @@ Provide ONLY the Python code for the solve function, no additional explanation."
         print("COLLECTION COMPLETE")
         print(f"{'='*50}")
         print(f"Total instances processed: {summary['total_instances']}")
+        print(f"Successful code generations: {successful_generations}/{total_instances}")
+        print(f"Successful evaluations: {successful_evaluations}/{total_instances}")
+        print(f"Failed evaluations: {failed_evaluations}/{total_instances}")
         print(f"Total input tokens: {summary['total_input_tokens']:,}")
         print(f"Total output tokens: {summary['total_output_tokens']:,}")
         print(f"Total tokens: {summary['total_tokens']:,}")
@@ -369,8 +545,26 @@ def main():
         default='traces',
         help='Output directory for traces'
     )
+    parser.add_argument(
+        '--max-concurrent',
+        type=int,
+        default=32,
+        help='Maximum number of concurrent API calls (default: 32)'
+    )
+    parser.add_argument(
+        '--eval-timeout',
+        type=int,
+        default=30,
+        help='Timeout in seconds for evaluating each solution (default: 30)'
+    )
 
     args = parser.parse_args()
+
+    # Setup logging
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    )
 
     # Check for API key
     if not os.environ.get('ANTHROPIC_API_KEY'):
@@ -381,14 +575,16 @@ def main():
     # Create collector
     collector = FrontierCOTraceCollector(
         model=args.model,
-        output_dir=args.output_dir
+        output_dir=args.output_dir,
+        max_concurrent=args.max_concurrent,
+        eval_timeout=args.eval_timeout
     )
 
-    # Collect traces
-    collector.collect_all_traces(
+    # Collect traces asynchronously
+    asyncio.run(collector.collect_all_traces_async(
         problems=args.problems,
         max_instances_per_problem=args.max_instances
-    )
+    ))
 
 
 if __name__ == "__main__":

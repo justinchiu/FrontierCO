@@ -1,0 +1,137 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "frontierco"
+version = "0.1.0"
+description = "A Comprehensive Evaluation of Contemporary ML-Based Solvers for Combinatorial Optimization"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+    {name = "Shengyu Feng", email = "shengyuf@cs.cmu.edu"},
+    {name = "Weiwei Sun", email = "weiweis@cs.cmu.edu"}
+]
+
+keywords = ["combinatorial optimization", "machine learning", "benchmark", "optimization"]
+
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+]
+
+dependencies = [
+    # LLM APIs
+    "litellm",
+    "openai",
+    "anthropic",
+
+    # Core utilities
+    "datasets",
+    "psutil",
+    "cloudpickle",
+    "humanize",
+    "jsonschema",
+    "dataclasses_json",
+    "backoff",
+    "tenacity",
+    "funcy",
+    "black",
+    "genson",
+    "coolname",
+    "omegaconf",
+    "shutup",
+    "igraph",
+
+    # Scientific computing
+    "scipy",
+    "networkx",
+
+    # Optimization libraries
+    "ecos",
+    "deap",
+    "pulp==2.2",
+    "ortools",
+    "pyomo",
+    "gekko",
+    "cvxpy",
+    "python-tsp",
+    "simanneal",
+    "highspy",
+    "swiglpk",
+    "pymoso",
+]
+
+[project.optional-dependencies]
+# Commercial solvers (require licenses)
+commercial = [
+    "gurobipy",
+]
+
+# Development dependencies
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "black",
+    "flake8",
+    "mypy",
+    "ipython",
+]
+
+# Trace collection dependencies
+trace = [
+    "anthropic",
+]
+
+# All optional dependencies
+all = [
+    "gurobipy",
+    "pytest",
+    "pytest-asyncio",
+    "black",
+    "flake8",
+    "mypy",
+    "ipython",
+]
+
+[project.urls]
+Homepage = "https://github.com/sunnweiwei/FrontierCO"
+Repository = "https://github.com/sunnweiwei/FrontierCO"
+Documentation = "https://github.com/sunnweiwei/FrontierCO"
+"Bug Tracker" = "https://github.com/sunnweiwei/FrontierCO/issues"
+Paper = "https://arxiv.org/pdf/2505.16952"
+Dataset = "https://huggingface.co/datasets/CO-Bench/FrontierCO"
+
+[project.scripts]
+collect-claude-traces = "collect_claude_traces:main"
+
+[tool.setuptools]
+packages = ["agents", "evaluation", "data"]
+
+[tool.black]
+line-length = 120
+target-version = ['py38', 'py39', 'py310', 'py311']
+include = '\.pyi?$'
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
+python_classes = "Test*"
+python_functions = "test_*"
+asyncio_mode = "auto"
+
+[tool.mypy]
+python_version = "3.8"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+ignore_missing_imports = true
