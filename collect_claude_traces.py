@@ -11,10 +11,8 @@ import argparse
 import asyncio
 from pathlib import Path
 from typing import Dict, List, Any
-import importlib.util
 from datetime import datetime
 import logging
-
 from anthropic import AsyncAnthropic, RateLimitError, APIError
 from tenacity import (
     retry,
@@ -23,6 +21,8 @@ from tenacity import (
     retry_if_exception_type,
     before_sleep_log,
 )
+
+from evaluation import get_new_data
 from evaluation.yield_evaluate import run_yielding_instance_with_timeout
 
 # Setup logging for retry
@@ -79,23 +79,24 @@ class FrontierCOTraceCollector:
         self.total_cost = 0.0
         self._token_lock = asyncio.Lock()
 
-    def load_problem_config(self, problem: str) -> tuple:
-        """Load problem configuration and functions.
+    def load_problem_data(self, problem: str):
+        """Load problem data using get_new_data (same as agents use).
 
         Args:
             problem: Problem type (e.g., 'CFLP')
 
         Returns:
-            Tuple of (description, load_data_func, solve_func)
+            Data object with problem_description, load_data, config_path, etc.
         """
-        config_path = self.base_dir / "data" / problem / "config.py"
 
-        # Load the config module
-        spec = importlib.util.spec_from_file_location(f"{problem}_config", config_path)
-        config_module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(config_module)
+        # Use get_new_data to load problem with proper description (includes solve template)
+        data = get_new_data(
+            task=problem,
+            src_dir=str(self.base_dir / "data"),
+            data_dir=str(self.base_dir / "data"),
+        )
 
-        return (config_module.DESCRIPTION, config_module.load_data, config_module.solve)
+        return data
 
     def get_instance_files(self, problem: str) -> List[Path]:
         """Get all instance files for a problem type.
@@ -143,50 +144,34 @@ class FrontierCOTraceCollector:
     def create_prompt(
         self,
         problem: str,
-        description: str,
-        instance_data: Dict[str, Any],
+        problem_description: str,
         instance_name: str = None,
     ) -> str:
-        """Create the prompt for Claude.
+        """Create the prompt for Claude (following agent pattern exactly).
 
         Args:
             problem: Problem type
-            description: Problem description
-            instance_data: Instance data dictionary (small example for format)
+            problem_description: Full problem description with solve template
             instance_name: Name of the actual instance being solved (optional)
 
         Returns:
             Formatted prompt string
         """
         instance_note = (
-            f"\nNote: You will be solving instance '{instance_name}', but the format is shown below.\n"
+            f"Note: You will be solving instance '{instance_name}'.\n\n"
             if instance_name
             else ""
         )
 
-        prompt = f"""You are solving an instance of the {self.PROBLEM_CONFIGS[problem]["name"]} ({problem}).
+        prompt = f"""You are an expert in Operations Research.
+{instance_note}Solve the following problem:
 
-PROBLEM DESCRIPTION:
-{description}
-{instance_note}
-EXAMPLE INSTANCE DATA FORMAT:
-{json.dumps(instance_data, indent=2)}
+{problem_description}
 
-TASK:
-Write a Python function called `solve(**kwargs)` that solves this optimization problem instance.
-Your function should:
-1. Take the instance data as keyword arguments (matching the structure shown above)
-2. Use a generator pattern with `yield` to progressively output better solutions
-3. Each yielded solution should follow the exact format required by the problem
-4. Continue yielding improved solutions until convergence or timeout
-
-Important requirements:
-- Use Python's `yield` keyword to produce a stream of solutions
-- Each yielded solution should be better than the previous one
-- The function should be self-contained and not rely on external imports except standard library
-- Include clear comments explaining your approach
-- Focus on solution quality while being computationally efficient
-- The function must work for instances of any size, not just the example shown
+Ensure your algorithm is as effective as possible. You may use any Python package.
+Enclose all your code within a code block: ```python ... ``` and name the main function `def solve(**kwargs)`.
+The function must use Python's `yield` keyword to produce a stream of progressively better solutions.
+Each yielded solution should be better than the previous one and MUST follow the exact dictionary format shown in the solve function template above.
 
 Provide ONLY the Python code for the solve function, no additional explanation."""
 
@@ -345,8 +330,7 @@ Provide ONLY the Python code for the solve function, no additional explanation."
         self,
         problem: str,
         instance_file: Path,
-        description: str,
-        example_data: Dict[str, Any],
+        problem_description: str,
         load_data,
         config_path: Path,
     ) -> Dict[str, Any]:
@@ -355,8 +339,7 @@ Provide ONLY the Python code for the solve function, no additional explanation."
         Args:
             problem: Problem type
             instance_file: Path to instance file
-            description: Problem description
-            example_data: Small example instance data for format
+            problem_description: Full problem description with solve template
             load_data: Function to load instance data
             config_path: Path to the problem's config.py
 
@@ -365,10 +348,8 @@ Provide ONLY the Python code for the solve function, no additional explanation."
         """
         print(f"  Starting {instance_file.name}...")
 
-        # Create prompt using small example format
-        prompt = self.create_prompt(
-            problem, description, example_data, instance_file.name
-        )
+        # Create prompt (following agent pattern)
+        prompt = self.create_prompt(problem, problem_description, instance_file.name)
 
         # Query Claude asynchronously
         response = await self.query_claude(prompt)
@@ -395,7 +376,6 @@ Provide ONLY the Python code for the solve function, no additional explanation."
         trace = {
             "problem": problem,
             "instance": instance_file.name,
-            "example_format": example_data,  # Store the example format used
             "prompt": prompt,
             "response": response,
             "evaluation": evaluation,
@@ -429,15 +409,18 @@ Provide ONLY the Python code for the solve function, no additional explanation."
         semaphore = asyncio.Semaphore(self.max_concurrent)
 
         async def limited_collect_trace(
-            problem, instance_file, description, example_data, load_data, config_path
+            problem,
+            instance_file,
+            problem_description,
+            load_data,
+            config_path,
         ):
             """Wrapper to limit concurrent API calls."""
             async with semaphore:
                 return await self.collect_trace(
                     problem,
                     instance_file,
-                    description,
-                    example_data,
+                    problem_description,
                     load_data,
                     config_path,
                 )
@@ -447,15 +430,9 @@ Provide ONLY the Python code for the solve function, no additional explanation."
             print(f"Processing {problem} - {self.PROBLEM_CONFIGS[problem]['name']}")
             print(f"{'=' * 50}")
 
-            # Load problem configuration once
-            description, load_data, solve_func = self.load_problem_config(problem)
-
-            # Get config path for evaluation
-            config_path = self.base_dir / "data" / problem / "config.py"
-
-            # Get a small example for this problem type (for showing format)
-            print("  Loading small example for format...")
-            example_data = self.get_small_example(problem, load_data)
+            # Load problem data using get_new_data (same as agents)
+            print("  Loading problem data...")
+            data = self.load_problem_data(problem)
 
             # Get instance files
             instance_files = self.get_instance_files(problem)
@@ -477,10 +454,9 @@ Provide ONLY the Python code for the solve function, no additional explanation."
                 limited_collect_trace(
                     problem,
                     instance_file,
-                    description,
-                    example_data,
-                    load_data,
-                    config_path,
+                    data.problem_description,
+                    data.load_data,
+                    data.config_path,
                 )
                 for instance_file in instance_files
             ]
